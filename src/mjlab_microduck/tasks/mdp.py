@@ -5517,6 +5517,7 @@ def head_pose_tracking(
     fine_std: float | None = None,
     fine_weight: float = 0.5,
     asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
+    joint_patterns: tuple[str, ...] | None = None,
 ) -> torch.Tensor:
     """Per-joint Gaussian reward for matching commanded neck/head deltas.
 
@@ -5550,7 +5551,9 @@ def head_pose_tracking(
     cmd = env.command_manager.get_command(command_name)  # (N, 4)
 
     if not hasattr(env, "_head_pose_neck_ids"):
-        ids, names = asset.find_joints_by_actuator_names(_NECK_JOINT_PATTERNS)
+        ids, names = asset.find_joints_by_actuator_names(
+            joint_patterns or _NECK_JOINT_PATTERNS
+        )
         env._head_pose_neck_ids = torch.tensor(ids, device=env.device, dtype=torch.long)
         name_to_id = {n: i for i, n in enumerate(asset.joint_names)}
         bl = [name_to_id.get(f"passive_{n}_backlash") for n in names]
@@ -5620,6 +5623,7 @@ def head_pose_bias_penalty(
     gate_tilt_full_deg: float = 20.0,
     gate_tilt_zero_deg: float = 45.0,
     asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
+    joint_patterns: tuple[str, ...] | None = None,
 ) -> torch.Tensor:
     """Penalize the time-averaged (DC) neck/head tracking error: -mean(|EMA(err)|).
 
@@ -5655,7 +5659,12 @@ def head_pose_bias_penalty(
 
     if not hasattr(env, "_head_pose_neck_ids"):
         # Share the id cache with head_pose_tracking (either may run first).
-        head_pose_tracking(env, command_name=command_name, asset_cfg=asset_cfg)
+        head_pose_tracking(
+            env,
+            command_name=command_name,
+            asset_cfg=asset_cfg,
+            joint_patterns=joint_patterns,
+        )
 
     neck_ids = env._head_pose_neck_ids
     joint_pos = asset.data.joint_pos
@@ -7704,3 +7713,26 @@ def roulade_lateral_velocity_penalty(
     """Body-frame lateral (y) linear velocity² — keeps the roll straight."""
     asset: Entity = env.scene[asset_cfg.name]
     return torch.nan_to_num(asset.data.root_link_lin_vel_b[:, 1].pow(2), nan=0.0)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 21-joint humanoid (tasks/humanoid_velocity_env_cfg.py)
+# ─────────────────────────────────────────────────────────────────────────────
+def single_support_knee_flexion(
+    env: ManagerBasedRlEnv,
+    sensor_name: str,
+    limit_rad: float,
+    asset_cfg: SceneEntityCfg,
+) -> torch.Tensor:
+    """Cost (>= 0, use a NEGATIVE weight): stance-knee flexion beyond ``limit_rad``.
+
+    Charged only while exactly one foot is loaded, because the limit is what the knee servo
+    survives when it carries the whole robot. ``asset_cfg`` must select the left and right knee
+    in the order of the feet in the contact sensor (left, right). Returns the excess in radians.
+    """
+    asset: Entity = env.scene[asset_cfg.name]
+    found = env.scene[sensor_name].data.found
+    contact = found.reshape(env.num_envs, 2, -1).amax(dim=-1) > 0  # (N, 2)
+    single = contact.sum(dim=1) == 1
+    excess = torch.relu(asset.data.joint_pos[:, asset_cfg.joint_ids] - limit_rad)  # (N, 2)
+    return torch.nan_to_num((excess * contact).sum(dim=1) * single)

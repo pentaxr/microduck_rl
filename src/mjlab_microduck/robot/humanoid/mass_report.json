@@ -1,0 +1,522 @@
+{
+ "total_g": 2313.8,
+ "com_mm_straight": [
+  -4.7,
+  -0.1,
+  368.5
+ ],
+ "bodies": {
+  "torso": {
+   "mass_g": 590.3,
+   "com_mm": [
+    -8.6,
+    -0.2,
+    518.5
+   ],
+   "items": [
+    [
+     "frame",
+     34.7
+    ],
+    [
+     "servo3215",
+     58.0
+    ],
+    [
+     "servo3215",
+     58.0
+    ],
+    [
+     "servo3215",
+     58.0
+    ],
+    [
+     "frame",
+     42.4
+    ],
+    [
+     "servo3215",
+     58.0
+    ],
+    [
+     "board",
+     46
+    ],
+    [
+     "board",
+     28
+    ],
+    [
+     "battery",
+     135
+    ],
+    [
+     "board",
+     21.2
+    ],
+    [
+     "board",
+     6.5
+    ],
+    [
+     "board",
+     11
+    ],
+    [
+     "board",
+     2.5
+    ],
+    [
+     "board",
+     7.9
+    ],
+    [
+     "cables, camera ribbon, main fuse",
+     23.2
+    ]
+   ]
+  },
+  "pelvis": {
+   "mass_g": 183.8,
+   "com_mm": [
+    -0.1,
+    0.0,
+    380.9
+   ],
+   "items": [
+    [
+     "frame",
+     28.8
+    ],
+    [
+     "servo3250",
+     77.5
+    ],
+    [
+     "servo3250",
+     77.5
+    ]
+   ]
+  },
+  "left_hip_roll": {
+   "mass_g": 83.5,
+   "com_mm": [
+    -6.1,
+    56.2,
+    398.3
+   ],
+   "items": [
+    [
+     "frame",
+     25.5
+    ],
+    [
+     "servo3215",
+     58.0
+    ]
+   ]
+  },
+  "left_hip_yaw": {
+   "mass_g": 102.6,
+   "com_mm": [
+    -0.0,
+    61.1,
+    348.5
+   ],
+   "items": [
+    [
+     "frame",
+     18.1
+    ],
+    [
+     "servo3250",
+     77.5
+    ],
+    [
+     "cables",
+     7.0
+    ]
+   ]
+  },
+  "left_thigh": {
+   "mass_g": 124.6,
+   "com_mm": [
+    0.4,
+    61.1,
+    244.1
+   ],
+   "items": [
+    [
+     "frame",
+     31.1
+    ],
+    [
+     "servo3250",
+     77.5
+    ],
+    [
+     "cables",
+     16.0
+    ]
+   ]
+  },
+  "left_shank": {
+   "mass_g": 124.7,
+   "com_mm": [
+    -0.9,
+    61.1,
+    91.1
+   ],
+   "items": [
+    [
+     "frame",
+     32.2
+    ],
+    [
+     "servo3250",
+     77.5
+    ],
+    [
+     "cables",
+     15.0
+    ]
+   ]
+  },
+  "left_ankle": {
+   "mass_g": 17.8,
+   "com_mm": [
+    -21.6,
+    54.4,
+    30.9
+   ],
+   "items": [
+    [
+     "frame",
+     13.1
+    ],
+    [
+     "cables",
+     4.7
+    ]
+   ]
+  },
+  "left_foot": {
+   "mass_g": 82.5,
+   "com_mm": [
+    -19.8,
+    71.7,
+    15.4
+   ],
+   "items": [
+    [
+     "frame",
+     18.6
+    ],
+    [
+     "servo3215",
+     58.0
+    ],
+    [
+     "rubber",
+     1.9
+    ],
+    [
+     "foot board, 5 V converter, sensors",
+     4.0
+    ]
+   ]
+  },
+  "right_hip_roll": {
+   "mass_g": 83.5,
+   "com_mm": [
+    -6.1,
+    -56.2,
+    398.3
+   ],
+   "items": [
+    [
+     "frame",
+     25.5
+    ],
+    [
+     "servo3215",
+     58.0
+    ]
+   ]
+  },
+  "right_hip_yaw": {
+   "mass_g": 102.6,
+   "com_mm": [
+    -0.0,
+    -61.1,
+    348.5
+   ],
+   "items": [
+    [
+     "frame",
+     18.1
+    ],
+    [
+     "servo3250",
+     77.5
+    ],
+    [
+     "cables",
+     7.0
+    ]
+   ]
+  },
+  "right_thigh": {
+   "mass_g": 124.6,
+   "com_mm": [
+    0.4,
+    -61.1,
+    244.1
+   ],
+   "items": [
+    [
+     "frame",
+     31.1
+    ],
+    [
+     "servo3250",
+     77.5
+    ],
+    [
+     "cables",
+     16.0
+    ]
+   ]
+  },
+  "right_shank": {
+   "mass_g": 124.7,
+   "com_mm": [
+    -0.9,
+    -61.1,
+    91.1
+   ],
+   "items": [
+    [
+     "frame",
+     32.2
+    ],
+    [
+     "servo3250",
+     77.5
+    ],
+    [
+     "cables",
+     15.0
+    ]
+   ]
+  },
+  "right_ankle": {
+   "mass_g": 17.8,
+   "com_mm": [
+    -21.6,
+    -54.4,
+    30.9
+   ],
+   "items": [
+    [
+     "frame",
+     13.1
+    ],
+    [
+     "cables",
+     4.7
+    ]
+   ]
+  },
+  "right_foot": {
+   "mass_g": 82.5,
+   "com_mm": [
+    -19.8,
+    -71.7,
+    15.4
+   ],
+   "items": [
+    [
+     "frame",
+     18.6
+    ],
+    [
+     "servo3215",
+     58.0
+    ],
+    [
+     "rubber",
+     1.9
+    ],
+    [
+     "foot board, 5 V converter, sensors",
+     4.0
+    ]
+   ]
+  },
+  "neck": {
+   "mass_g": 70.0,
+   "com_mm": [
+    -13.6,
+    0.0,
+    649.5
+   ],
+   "items": [
+    [
+     "frame",
+     12.0
+    ],
+    [
+     "servo3215",
+     58.0
+    ]
+   ]
+  },
+  "head": {
+   "mass_g": 25.5,
+   "com_mm": [
+    11.2,
+    -0.0,
+    671.1
+   ],
+   "items": [
+    [
+     "frame",
+     20.8
+    ],
+    [
+     "board",
+     4.0
+    ],
+    [
+     "board",
+     0.7
+    ]
+   ]
+  },
+  "left_shoulder": {
+   "mass_g": 73.8,
+   "com_mm": [
+    -0.1,
+    101.8,
+    572.3
+   ],
+   "items": [
+    [
+     "frame",
+     13.3
+    ],
+    [
+     "servo3215",
+     58.0
+    ],
+    [
+     "cables",
+     2.5
+    ]
+   ]
+  },
+  "left_upper_arm": {
+   "mass_g": 92.7,
+   "com_mm": [
+    0.0,
+    103.1,
+    483.0
+   ],
+   "items": [
+    [
+     "frame",
+     28.7
+    ],
+    [
+     "servo3215",
+     58.0
+    ],
+    [
+     "cables",
+     6.0
+    ]
+   ]
+  },
+  "left_forearm": {
+   "mass_g": 19.9,
+   "com_mm": [
+    0.8,
+    102.5,
+    370.4
+   ],
+   "items": [
+    [
+     "frame",
+     18.4
+    ],
+    [
+     "cables",
+     1.5
+    ]
+   ]
+  },
+  "right_shoulder": {
+   "mass_g": 73.8,
+   "com_mm": [
+    -0.1,
+    -101.8,
+    572.3
+   ],
+   "items": [
+    [
+     "frame",
+     13.3
+    ],
+    [
+     "servo3215",
+     58.0
+    ],
+    [
+     "cables",
+     2.5
+    ]
+   ]
+  },
+  "right_upper_arm": {
+   "mass_g": 92.7,
+   "com_mm": [
+    0.0,
+    -103.1,
+    483.0
+   ],
+   "items": [
+    [
+     "frame",
+     28.7
+    ],
+    [
+     "servo3215",
+     58.0
+    ],
+    [
+     "cables",
+     6.0
+    ]
+   ]
+  },
+  "right_forearm": {
+   "mass_g": 19.9,
+   "com_mm": [
+    0.8,
+    -102.5,
+    370.4
+   ],
+   "items": [
+    [
+     "frame",
+     18.4
+    ],
+    [
+     "cables",
+     1.5
+    ]
+   ]
+  }
+ }
+}

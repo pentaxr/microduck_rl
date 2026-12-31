@@ -1,0 +1,170 @@
+"""Invariants of the 21-joint humanoid model, STS servo model and stand + walk cfg (CPU only)."""
+
+import math
+import re
+
+import mujoco
+import numpy as np
+import pytest
+import torch
+from bam.model import load_model
+
+import mjlab_microduck.tasks  # noqa: F401  (registers tasks)
+from mjlab_microduck.actuator.feetech_sts import motor_torque_for_stall
+from mjlab_microduck.robot import humanoid_constants as hc
+from mjlab_microduck.tasks import humanoid_velocity_env_cfg as hv
+from mjlab_microduck.tasks import mdp as microduck_mdp
+
+
+@pytest.fixture(scope="module")
+def model():
+    return hc.get_humanoid_spec().compile()
+
+
+def _joints(m):
+    return [m.joint(i).name for i in range(1, m.njnt)]
+
+
+def _home(m):
+    d = mujoco.MjData(m)
+    d.qpos[2] = hc.HOME_HEIGHT
+    for n in _joints(m):
+        if not n.startswith("passive_"):
+            d.joint(n).qpos = next(v for p, v in hc.HOME_JOINT_POS.items() if re.match(p, n))
+    mujoco.mj_forward(m, d)
+    return d
+
+
+def test_21_joints_and_mass(model):
+    assert model.nu == 21 and len(_joints(model)) == 21
+    assert 2.2 < model.body_mass.sum() < 2.5
+    # left and right are mirror images
+    for i in range(1, model.nbody):
+        n = model.body(i).name
+        if n.startswith("left_"):
+            o = model.body(n.replace("left_", "right_"))
+            assert o.mass[0] == pytest.approx(model.body_mass[i], rel=1e-6)
+            assert np.allclose(o.ipos, model.body_ipos[i] * [1, -1, 1], atol=1e-6)
+
+
+def test_joint_signs(model):
+    """Equal left/right values are a symmetric pose; + roll goes outwards; knee flexion folds back."""
+    d = _home(model)
+    foot = lambda s: d.site(f"{s}_foot").xpos.copy()
+    y0 = foot("left")[1]
+    for s in ("left", "right"):
+        d.joint(f"{s}_hip_roll").qpos += 0.2
+    mujoco.mj_forward(model, d)
+    assert foot("left")[1] > y0 + 0.03
+    assert np.allclose(foot("left") * [1, -1, 1], foot("right"), atol=1e-6)
+    x0 = foot("left")[0]
+    d.joint("left_knee").qpos += 0.5
+    mujoco.mj_forward(model, d)
+    assert foot("left")[0] < x0 - 0.03
+
+
+def test_backlash_twin(model):
+    m = hc.get_humanoid_backlash_spec().compile()
+    names = _joints(m)
+    assert [n for n in names if not n.startswith("passive_")] == _joints(model)
+    assert sum(bool(re.match(r"^passive_.*_backlash$", n)) for n in names) == 21
+    assert m.nu == 21 and m.body_mass.sum() == pytest.approx(model.body_mass.sum())
+
+
+def test_every_joint_has_one_servo_type(model):
+    for n in _joints(model):
+        assert bool(re.match(hc._STRONG, n)) != bool(re.match(hc._WEAK, n)), n
+    assert sum(bool(re.match(hc._STRONG, n)) for n in _joints(model)) == 8
+
+
+def test_home_is_flat_footed_and_stable(model):
+    spec = hc.get_humanoid_spec()
+    spec.worldbody.add_geom(type=mujoco.mjtGeom.mjGEOM_PLANE, size=[0, 0, 0.05])
+    m = spec.compile()
+    rng = np.random.default_rng(0)
+    for _ in range(4):
+        d = _home(m)
+        for s in ("left", "right"):
+            assert abs(d.site(f"{s}_foot").xpos[2]) < 1.5e-3
+        d.ctrl[:] = d.qpos[7:]
+        d.qpos[7:] += rng.uniform(-0.02, 0.02, 21)
+        d.qvel[:] = rng.normal(0, 0.05, m.nv)
+        for _ in range(int(3 / m.opt.timestep)):
+            mujoco.mj_step(m, d)
+        up = d.body("torso").xmat.reshape(3, 3)[2, 2]
+        assert math.degrees(math.acos(min(up, 1.0))) < 2.0
+        assert d.body("torso").xpos[2] > hc.HOME_HEIGHT - 0.01
+
+
+@pytest.mark.parametrize("cfg", hc.HUMANOID_ACTUATORS)
+def test_servo_delivers_catalogue_stall_torque(cfg):
+    """Bisected motor cap minus m6 friction at rest = catalogue stall; and 11.3 V can reach it."""
+    model = load_model(cfg.json_path)
+    cap, out = motor_torque_for_stall(model, cfg.stall_torque), cfg.stall_torque
+    f = (
+        model.friction_base.value + model.friction_stribeck.value
+        + abs(model.load_friction_external.value * out - model.load_friction_motor.value * cap)
+        + abs(model.load_friction_external_stribeck.value * out - model.load_friction_motor_stribeck.value * cap)
+        + model.load_friction_external_quad.value * out**2
+    )
+    assert cap - f == pytest.approx(out, abs=1e-3)
+    assert 11.3 * 0.97 * model.kt.value / model.R.value > cap
+
+
+def test_target_smoothing_restarts_per_env():
+    act = load_model(hc.HUMANOID_ACTUATORS[1].json_path).actuator
+    from bam.actuator import TorchBackend
+
+    act.backend = TorchBackend()
+    q = torch.zeros(2, 3)
+    target = torch.full((2, 3), 0.5)
+    act.compute_control(target, q, q, 0.005)
+    step = act.model.max_velocity.value * 0.005
+    assert torch.allclose(act.q_target_smooth, torch.full((2, 3), step))
+    act.q_target_smooth[1] = torch.nan
+    act.compute_control(target, q + 0.2, q, 0.005)
+    assert torch.allclose(act.q_target_smooth[0], torch.full((3,), 2 * step))
+    assert torch.allclose(act.q_target_smooth[1], torch.full((3,), 0.2 + step))
+
+
+def test_reward_signs_and_selectors(model):
+    cfg = hv.make_humanoid_velocity_env_cfg()
+    assert cfg.rewards["stance_knee_limit"].weight < 0
+    assert cfg.rewards["action_rate_l2"].weight < 0
+    pose = cfg.rewards["pose"].params
+    pat = pose["asset_cfg"].joint_names[0]
+    posed = [n for n in _joints(model) if re.match(pat, n)]
+    assert len(posed) == 19  # all but the two neck joints
+    for std in (pose["std_standing"], pose["std_walking"]):
+        for n in posed:
+            assert sum(bool(re.fullmatch(p, n)) for p in std) == 1, n
+    bodies = {model.body(i).name for i in range(model.nbody)}
+    assert {"torso", "left_foot", "right_foot"} <= bodies
+    assert "body_command" not in cfg.observations["actor"].terms
+    assert "base_com" not in cfg.events
+
+
+def test_microduck_cfg_is_untouched():
+    from mjlab_microduck.tasks.microduck_velocity_env_cfg import MicroduckRlCfg, make_microduck_velocity_env_cfg
+
+    hv.make_humanoid_velocity_env_cfg()
+    cfg = make_microduck_velocity_env_cfg()
+    assert cfg.rewards["action_rate_l2"].weight == -0.1
+    assert cfg.actions["joint_pos"].scale == 1.0
+    assert MicroduckRlCfg.experiment_name == "velocity"
+
+
+def test_stance_knee_cost_only_in_single_support():
+    class _O:  # attribute bag
+        def __init__(self, **k):
+            self.__dict__.update(k)
+
+    lim = hc.SINGLE_SUPPORT_KNEE_LIMIT
+    knees = torch.tensor([[lim + 0.1, 0.0]] * 4 + [[0.0, lim + 0.1]])
+    found = torch.tensor([[1, 0], [1, 1], [0, 1], [0, 0], [0, 1]]).float()
+    env = _O(
+        num_envs=5,
+        scene={"robot": _O(data=_O(joint_pos=knees)), "feet": _O(data=_O(found=found))},
+    )
+    cost = microduck_mdp.single_support_knee_flexion(env, "feet", lim, _O(name="robot", joint_ids=[0, 1]))
+    assert torch.allclose(cost, torch.tensor([0.1, 0.0, 0.0, 0.0, 0.1]), atol=1e-6)
