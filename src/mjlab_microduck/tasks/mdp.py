@@ -7762,3 +7762,24 @@ def feet_air_time_single_support(
     command = env.command_manager.get_command(command_name)
     moving = command[:, :2].norm(dim=1) + command[:, 2].abs() > command_threshold
     return torch.nan_to_num(reward * moving)
+
+
+def joint_deviation_at_zero_command(
+    env: ManagerBasedRlEnv,
+    command_name: str,
+    command_threshold: float,
+    asset_cfg: SceneEntityCfg,
+    deadband_rad: float = 0.05,
+) -> torch.Tensor:
+    """Cost (>= 0, NEGATIVE weight): summed |q - HOME| beyond a deadband, zero command only.
+
+    ``no_stepping_penalty`` is on/off and says nothing about which way to go; this one falls
+    steadily as a marching leg comes back to the standing pose. The deadband covers gravity sag
+    and encoder offset.
+    """
+    asset: Entity = env.scene[asset_cfg.name]
+    command = env.command_manager.get_command(command_name)
+    standing = command[:, :2].norm(dim=1) + command[:, 2].abs() < command_threshold
+    ids = asset_cfg.joint_ids
+    error = (asset.data.joint_pos[:, ids] - asset.data.default_joint_pos[:, ids]).abs()
+    return torch.nan_to_num(torch.relu(error - deadband_rad).sum(dim=1) * standing)

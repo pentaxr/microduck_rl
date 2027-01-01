@@ -217,6 +217,13 @@ def test_marching_in_place_costs_only_at_zero_command():
     )
     assert term.func(env, **term.params).tolist() == [0.0, 1.0, 2.0, 0.0, 0.0]
 
+    still = hv.make_humanoid_velocity_env_cfg().rewards["stand_still"]
+    assert still.weight < 0
+    q = torch.tensor([[0.0, 0.04], [0.55, 0.0], [0.55, -0.25], [0.55, 0.55], [0.55, 0.55]])
+    env.scene = {"robot": _O(data=_O(joint_pos=q, default_joint_pos=torch.zeros(5, 2)))}
+    cost = still.func(env, "twist", 0.01, _O(name="robot", joint_ids=slice(None)))
+    assert torch.allclose(cost, torch.tensor([0.0, 0.5, 0.7, 0.0, 0.0]), atol=1e-6)
+
 
 def test_mirror_tables_match_the_physics(model):
     """Random joint targets and their mirror image must produce mirrored motion."""

@@ -178,11 +178,22 @@ def make_humanoid_velocity_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
         },
     )
     # Needed from iteration 0 (see STANDING_FRACTION). Run 2 stood up fine but marched in place at zero command (97% single support at iteration
-    # 1500): nothing charged for it. Costs 1.0/step per raised foot, only at an exactly zero command.
+    # 1500): nothing charged for it. Costs 2.0/step per raised foot, only at an exactly zero command.
     r["no_stepping"] = RewardTermCfg(
         func=microduck_mdp.no_stepping_penalty,
-        weight=-1.0,
+        weight=-2.0,
         params={"sensor_name": "feet_ground_contact", "command_name": "twist", "command_threshold": 0.01},
+    )
+    # Run 3 (no_stepping -1.0 alone) stood on both feet 86% of the time at iteration 250 and 3% at 500:
+    # the walk spread to the zero command. A dense pull back to HOME gives the way out a gradient.
+    r["stand_still"] = RewardTermCfg(
+        func=microduck_mdp.joint_deviation_at_zero_command,
+        weight=-1.0,
+        params={
+            "command_name": "twist",
+            "command_threshold": 0.01,
+            "asset_cfg": SceneEntityCfg("robot", joint_names=(r"^(?!passive_|neck_).*",)),
+        },
     )
     # Same per-radian smoothness as Microduck's -0.1 -> -1.0 ramp, at ACTION_SCALE.
     scale2 = ACTION_SCALE**2
