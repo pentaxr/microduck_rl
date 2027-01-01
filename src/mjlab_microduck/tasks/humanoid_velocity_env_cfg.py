@@ -30,8 +30,15 @@ from mjlab_microduck.tasks.microduck_velocity_env_cfg import (
     MicroduckRlCfg,
     make_microduck_velocity_env_cfg,
 )
+from mjlab_microduck.tasks.symmetry import HUMANOID_SYMMETRY_CFG
 
 NUM_STEPS_PER_ENV = 24
+
+# Left/right mirror loss. Run 2 turned the same way for both turn commands until iteration 1500.
+ENABLE_SYMMETRY = True
+# Share of envs commanded to stand, from the first iteration. Run 2 ramped it 2% -> 20% by 1500:
+# marching in place had become the only thing the policy knew and no_stepping could not undo it.
+STANDING_FRACTION = 0.2
 _IT = NUM_STEPS_PER_ENV
 
 # The STS loop is stiff (full torque at ~0.17 rad of error), so exploration noise of 1.0 must
@@ -126,6 +133,9 @@ def make_humanoid_velocity_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
 
     cfg.actions["joint_pos"].scale = ACTION_SCALE
 
+    del cfg.curriculum["standing_envs"]
+    cfg.commands["twist"].rel_standing_envs = STANDING_FRACTION
+
     # ── Commands ─────────────────────────────────────────────────────────────
     twist = cfg.commands["twist"]
     twist.ranges.lin_vel_x, twist.ranges.lin_vel_y, twist.ranges.ang_vel_z = LIN_X, LIN_Y, ANG_Z
@@ -167,7 +177,7 @@ def make_humanoid_velocity_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
             "asset_cfg": SceneEntityCfg("robot", joint_names=("left_knee", "right_knee"), preserve_order=True),
         },
     )
-    # Run 2 stood up fine but marched in place at zero command (97% single support at iteration
+    # Needed from iteration 0 (see STANDING_FRACTION). Run 2 stood up fine but marched in place at zero command (97% single support at iteration
     # 1500): nothing charged for it. Costs 1.0/step per raised foot, only at an exactly zero command.
     r["no_stepping"] = RewardTermCfg(
         func=microduck_mdp.no_stepping_penalty,
@@ -230,3 +240,7 @@ HumanoidVelocityRlCfg = deepcopy(MicroduckRlCfg)
 HumanoidVelocityRlCfg.experiment_name = "humanoid_velocity"
 HumanoidVelocityRlCfg.run_name = "humanoid_velocity"
 HumanoidVelocityRlCfg.max_iterations = 5_000
+# 21 action dimensions: at 0.01 the noise grew to std 1.85 and made up nearly all of action_rate.
+HumanoidVelocityRlCfg.algorithm.entropy_coef = 0.005
+if ENABLE_SYMMETRY:
+    HumanoidVelocityRlCfg.algorithm.symmetry_cfg = dict(HUMANOID_SYMMETRY_CFG)

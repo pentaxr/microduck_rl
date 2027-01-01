@@ -216,3 +216,44 @@ def test_marching_in_place_costs_only_at_zero_command():
         command_manager=_O(get_command=lambda _: cmd),
     )
     assert term.func(env, **term.params).tolist() == [0.0, 1.0, 2.0, 0.0, 0.0]
+
+
+def test_mirror_tables_match_the_physics(model):
+    """Random joint targets and their mirror image must produce mirrored motion."""
+    from mjlab_microduck.tasks.symmetry import _HUM_PERM, _HUM_SIGN
+
+    rng = np.random.default_rng(1)
+    u = rng.uniform(-0.3, 0.3, 21)
+    sign = np.array(_HUM_SIGN)
+
+    def run(offset):
+        d = _home(model)
+        d.ctrl[:] = d.qpos[7:] + offset
+        for _ in range(10):  # still moving: the servos settle within ~0.2 s
+            mujoco.mj_step(model, d)
+        return d.qpos[7:].copy(), d.sensor("imu_ang_vel").data.copy(), d.qvel[:3].copy()
+
+    q, w, v = run(u)
+    qm, wm, vm = run(u[_HUM_PERM] * sign)
+    assert np.abs(w).max() > 0.1
+    assert np.allclose(qm, q[_HUM_PERM] * sign, atol=2e-3)
+    assert np.allclose(wm, w * [-1, 1, -1], atol=2e-2)
+    assert not np.allclose(wm, w, atol=5e-2)
+    assert np.allclose(vm, v * [1, -1, 1], atol=2e-2)
+
+
+def test_mirror_covers_the_actor_observation():
+    from mjlab_microduck.tasks.symmetry import _HUM_OBS_PERM, _HUM_OBS_SIGN
+
+    assert list(hv.make_humanoid_velocity_env_cfg().observations["actor"].terms) == [
+        "base_ang_vel", "projected_gravity", "joint_pos", "joint_vel", "actions", "command", "head_command",
+    ]
+    assert len(_HUM_OBS_PERM) == len(_HUM_OBS_SIGN) == 74
+    assert [_HUM_OBS_PERM[i] for i in _HUM_OBS_PERM] == list(range(74))
+
+
+def test_standing_is_trained_from_the_start():
+    cfg = hv.make_humanoid_velocity_env_cfg()
+    assert cfg.commands["twist"].rel_standing_envs == 0.2 and "standing_envs" not in cfg.curriculum
+    assert hv.HumanoidVelocityRlCfg.algorithm.symmetry_cfg["use_mirror_loss"]
+    assert hv.MicroduckRlCfg.algorithm.symmetry_cfg is None and hv.MicroduckRlCfg.algorithm.entropy_coef == 0.01
