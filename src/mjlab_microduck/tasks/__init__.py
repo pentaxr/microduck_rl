@@ -278,3 +278,26 @@ for _task_id, _make_cfg, _kw, _rl_cfg, _robot_cfg in _BACKLASH_TASKS:
         rl_cfg=_rl_cfg,
         runner_cls=MicroduckOnPolicyRunner,
     )
+
+# 21-joint humanoid (pentaxr/humanoid-project): one stand + walk policy.
+from mjlab_microduck.robot.humanoid_constants import HUMANOID_BACKLASH_ROBOT_CFG
+
+from .humanoid_velocity_env_cfg import (
+    HumanoidVelocityRlCfg,
+    make_humanoid_velocity_env_cfg,
+)
+
+register_mjlab_task(
+    task_id="Mjlab-Velocity-Flat-Humanoid",
+    env_cfg=make_humanoid_velocity_env_cfg(),
+    play_env_cfg=make_humanoid_velocity_env_cfg(play=True),
+    rl_cfg=HumanoidVelocityRlCfg,
+    runner_cls=MicroduckOnPolicyRunner,
+)
+register_mjlab_task(
+    task_id="Mjlab-Velocity-Flat-Backlash-Humanoid",
+    env_cfg=make_backlash_variant(make_humanoid_velocity_env_cfg(), HUMANOID_BACKLASH_ROBOT_CFG),
+    play_env_cfg=make_backlash_variant(make_humanoid_velocity_env_cfg(play=True), HUMANOID_BACKLASH_ROBOT_CFG),
+    rl_cfg=HumanoidVelocityRlCfg,
+    runner_cls=MicroduckOnPolicyRunner,
+)

@@ -5517,6 +5517,7 @@ def head_pose_tracking(
     fine_std: float | None = None,
     fine_weight: float = 0.5,
     asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
+    joint_patterns: tuple[str, ...] | None = None,
 ) -> torch.Tensor:
     """Per-joint Gaussian reward for matching commanded neck/head deltas.
 
@@ -5550,7 +5551,9 @@ def head_pose_tracking(
     cmd = env.command_manager.get_command(command_name)  # (N, 4)
 
     if not hasattr(env, "_head_pose_neck_ids"):
-        ids, names = asset.find_joints_by_actuator_names(_NECK_JOINT_PATTERNS)
+        ids, names = asset.find_joints_by_actuator_names(
+            joint_patterns or _NECK_JOINT_PATTERNS
+        )
         env._head_pose_neck_ids = torch.tensor(ids, device=env.device, dtype=torch.long)
         name_to_id = {n: i for i, n in enumerate(asset.joint_names)}
         bl = [name_to_id.get(f"passive_{n}_backlash") for n in names]
@@ -5620,6 +5623,7 @@ def head_pose_bias_penalty(
     gate_tilt_full_deg: float = 20.0,
     gate_tilt_zero_deg: float = 45.0,
     asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
+    joint_patterns: tuple[str, ...] | None = None,
 ) -> torch.Tensor:
     """Penalize the time-averaged (DC) neck/head tracking error: -mean(|EMA(err)|).
 
@@ -5655,7 +5659,12 @@ def head_pose_bias_penalty(
 
     if not hasattr(env, "_head_pose_neck_ids"):
         # Share the id cache with head_pose_tracking (either may run first).
-        head_pose_tracking(env, command_name=command_name, asset_cfg=asset_cfg)
+        head_pose_tracking(
+            env,
+            command_name=command_name,
+            asset_cfg=asset_cfg,
+            joint_patterns=joint_patterns,
+        )
 
     neck_ids = env._head_pose_neck_ids
     joint_pos = asset.data.joint_pos
@@ -7704,3 +7713,131 @@ def roulade_lateral_velocity_penalty(
     """Body-frame lateral (y) linear velocity² — keeps the roll straight."""
     asset: Entity = env.scene[asset_cfg.name]
     return torch.nan_to_num(asset.data.root_link_lin_vel_b[:, 1].pow(2), nan=0.0)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 21-joint humanoid (tasks/humanoid_velocity_env_cfg.py)
+# ─────────────────────────────────────────────────────────────────────────────
+def single_support_knee_flexion(
+    env: ManagerBasedRlEnv,
+    sensor_name: str,
+    limit_rad: float,
+    asset_cfg: SceneEntityCfg,
+) -> torch.Tensor:
+    """Cost (>= 0, use a NEGATIVE weight): stance-knee flexion beyond ``limit_rad``.
+
+    Charged only while exactly one foot is loaded, because the limit is what the knee servo
+    survives when it carries the whole robot. ``asset_cfg`` must select the left and right knee
+    in the order of the feet in the contact sensor (left, right). Returns the excess in radians.
+    """
+    asset: Entity = env.scene[asset_cfg.name]
+    found = env.scene[sensor_name].data.found
+    contact = found.reshape(env.num_envs, 2, -1).amax(dim=-1) > 0  # (N, 2)
+    single = contact.sum(dim=1) == 1
+    excess = torch.relu(asset.data.joint_pos[:, asset_cfg.joint_ids] - limit_rad)  # (N, 2)
+    return torch.nan_to_num((excess * contact).sum(dim=1) * single)
+
+
+def feet_air_time_single_support(
+    env: ManagerBasedRlEnv,
+    sensor_name: str,
+    threshold_min: float,
+    threshold_max: float,
+    command_name: str,
+    command_threshold: float,
+) -> torch.Tensor:
+    """Air-time reward paid only while the OTHER foot carries the robot (>= 0, positive weight).
+
+    mjlab's ``feet_air_time`` pays each foot for being in the air, whatever holds the robot up.
+    The first humanoid run (2027-01-01) farmed it: crawling on thighs and forearms while
+    kicking both feet scored 88% of the maximum by iteration 500.
+    """
+    data = env.scene[sensor_name].data
+    air = data.current_air_time  # (N, 2)
+    in_window = (air > threshold_min) & (air < threshold_max)
+    other_down = (data.found.reshape(env.num_envs, 2, -1).amax(dim=-1) > 0).flip(1)
+    reward = (in_window & other_down).float().sum(dim=1)
+    flying = air > 0
+    env.extras["log"]["Metrics/air_time_mean"] = (air * flying).sum() / flying.sum().clamp(min=1)
+    command = env.command_manager.get_command(command_name)
+    moving = command[:, :2].norm(dim=1) + command[:, 2].abs() > command_threshold
+    return torch.nan_to_num(reward * moving)
+
+
+def joint_deviation_at_zero_command(
+    env: ManagerBasedRlEnv,
+    command_name: str,
+    command_threshold: float,
+    asset_cfg: SceneEntityCfg,
+    deadband_rad: float = 0.05,
+) -> torch.Tensor:
+    """Cost (>= 0, NEGATIVE weight): summed |q - HOME| beyond a deadband, zero command only.
+
+    ``no_stepping_penalty`` is on/off and says nothing about which way to go; this one falls
+    steadily as a marching leg comes back to the standing pose. The deadband covers gravity sag
+    and encoder offset.
+    """
+    asset: Entity = env.scene[asset_cfg.name]
+    command = env.command_manager.get_command(command_name)
+    standing = command[:, :2].norm(dim=1) + command[:, 2].abs() < command_threshold
+    ids = asset_cfg.joint_ids
+    error = (asset.data.joint_pos[:, ids] - asset.data.default_joint_pos[:, ids]).abs()
+    return torch.nan_to_num(torch.relu(error - deadband_rad).sum(dim=1) * standing)
+
+
+def joint_vel_l2_at_zero_command(
+    env: ManagerBasedRlEnv,
+    command_name: str,
+    command_threshold: float,
+    asset_cfg: SceneEntityCfg,
+) -> torch.Tensor:
+    """Cost (>= 0, NEGATIVE weight): summed squared joint speed, zero command only.
+
+    ``joint_vel_l2_when_standing`` for any robot: that one hardcodes Microduck's leg indices.
+    """
+    asset: Entity = env.scene[asset_cfg.name]
+    command = env.command_manager.get_command(command_name)
+    standing = command[:, :2].norm(dim=1) + command[:, 2].abs() < command_threshold
+    vel = asset.data.joint_vel[:, asset_cfg.joint_ids]
+    return torch.nan_to_num(vel.square().sum(dim=1) * standing)
+
+
+class track_mean_yaw_rate:
+    """Gaussian reward on the yaw-rate error averaged over about one gait cycle.
+
+    The trunk twists with every step; on the instantaneous rate that twist buries the response to
+    a turn command. The ERROR is averaged (not the rate), so a command change is not charged for
+    the lag of the filter. Roll and pitch rates are left to ``body_ang_vel``.
+    """
+
+    def __init__(self, cfg, env: ManagerBasedRlEnv):
+        self._error = torch.zeros(env.num_envs, device=env.device)
+
+    def reset(self, env_ids=None) -> None:
+        self._error[slice(None) if env_ids is None else env_ids] = 0.0
+
+    def __call__(
+        self,
+        env: ManagerBasedRlEnv,
+        std: float,
+        command_name: str,
+        tau_s: float,
+        asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
+    ) -> torch.Tensor:
+        asset: Entity = env.scene[asset_cfg.name]
+        command = env.command_manager.get_command(command_name)
+        error = torch.nan_to_num(command[:, 2] - asset.data.root_link_ang_vel_b[:, 2])
+        self._error += min(1.0, env.step_dt / tau_s) * (error - self._error)
+        return torch.exp(-self._error.square() / std**2)
+
+
+def foot_impact_over_body_weight(
+    env: ManagerBasedRlEnv, sensor_name: str, body_weight_n: float, free_ratio: float
+) -> torch.Tensor:
+    """Cost (>= 0, NEGATIVE weight): peak ground force per foot above ``free_ratio`` x body weight.
+
+    The peak is taken over the physics substeps (the sensor needs ``history_length``): a landing
+    spike lasts 5-15 ms and mostly falls between two 20 ms control steps.
+    """
+    force = env.scene[sensor_name].data.force_history.norm(dim=-1).amax(dim=-1)  # [B, feet]
+    return torch.nan_to_num(torch.relu(force / body_weight_n - free_ratio).sum(dim=1))

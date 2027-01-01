@@ -167,3 +167,54 @@ def microduck_vel_symmetry(
         aug_actions = torch.cat([actions, actions_sym], dim=0)
 
     return aug_obs, aug_actions
+
+
+# ---------------------------------------------------------------------------
+# 21-joint humanoid (74-D actor obs, see humanoid_velocity_env_cfg.py)
+# ---------------------------------------------------------------------------
+# Joint order: waist_yaw, left leg (6), right leg (6), neck_yaw, neck_pitch, left arm (3),
+# right arm (3). Its MJCF mirrors the joint axes, so left/right only SWAP (no sign change);
+# the two midline yaw joints only change sign.
+_HUM_PERM = [0, *range(7, 13), *range(1, 7), 13, 14, 18, 19, 20, 15, 16, 17]
+_HUM_SIGN = [-1.0] + [1.0] * 12 + [-1.0, 1.0] + [1.0] * 6
+_HUM_OBS_PERM = (
+    [*range(6)]
+    + [6 + 21 * block + j for block in range(3) for j in _HUM_PERM]  # pos, vel, last action
+    + [*range(69, 74)]
+)
+_HUM_OBS_SIGN = (
+    [-1.0, 1.0, -1.0, 1.0, -1.0, 1.0]  # angular velocity, gravity
+    + _HUM_SIGN * 3
+    + [1.0, -1.0, -1.0]  # twist
+    + [-1.0, 1.0]  # head yaw, head pitch
+)
+
+HUMANOID_SYMMETRY_CFG = {
+    "use_data_augmentation": False,
+    "use_mirror_loss": True,
+    "mirror_loss_coeff": 0.5,
+    "data_augmentation_func": "mjlab_microduck.tasks.symmetry.humanoid_vel_symmetry",
+}
+
+
+def _mirror(x: torch.Tensor, perm: list[int], sign: list[float]) -> torch.Tensor:
+    return x[:, torch.tensor(perm, device=x.device)] * torch.tensor(sign, device=x.device, dtype=x.dtype)
+
+
+def humanoid_vel_symmetry(
+    env, obs: TensorDict | None, actions: torch.Tensor | None
+) -> tuple[TensorDict | None, torch.Tensor | None]:
+    """[original; mirrored] for the mirror loss. The critic part is only repeated, not mirrored."""
+    if obs is not None:
+        actor, critic = obs["actor"], obs["critic"]
+        obs = TensorDict(
+            {
+                "actor": torch.cat([actor, _mirror(actor, _HUM_OBS_PERM, _HUM_OBS_SIGN)]),
+                "critic": torch.cat([critic, critic]),
+            },
+            batch_size=[2 * actor.shape[0]],
+            device=actor.device,
+        )
+    if actions is not None:
+        actions = torch.cat([actions, _mirror(actions, _HUM_PERM, _HUM_SIGN)])
+    return obs, actions

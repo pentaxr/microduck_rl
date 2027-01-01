@@ -1,0 +1,9 @@
+<mujoco model="scene">
+  <include file="humanoid.xml"/>
+  <visual><headlight diffuse=".6 .6 .6" ambient=".35 .35 .35" specular="0 0 0"/><global azimuth="140" elevation="-15" offwidth="1600" offheight="1200"/></visual>
+  <asset>
+    <texture type="skybox" builtin="gradient" rgb1=".85 .9 .95" rgb2=".55 .65 .75" width="256" height="1536"/>
+    <texture type="2d" name="floor" builtin="checker" rgb1=".78 .8 .82" rgb2=".7 .72 .75" width="300" height="300"/><material name="floor" texture="floor" texuniform="true" texrepeat="5 5"/>
+  </asset>
+  <worldbody><light pos="1 1 3" dir="-.3 -.3 -1" directional="true"/><geom name="floor" type="plane" size="0 0 .05" material="floor"/></worldbody>
+</mujoco>
