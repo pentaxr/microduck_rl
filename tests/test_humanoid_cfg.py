@@ -263,6 +263,26 @@ def test_turn_reward_ignores_gait_twist_but_not_heading():
     assert term._error[1] == 0 and term._error[3] != 0
 
 
+def test_hard_landings_cost_and_body_weight_matches_the_model(model):
+    class _O:
+        def __init__(self, **k):
+            self.__dict__.update(k)
+
+    cfg = hv.make_humanoid_velocity_env_cfg()
+    term = cfg.rewards["foot_impact"]
+    assert term.weight < 0 and cfg.rewards["self_collisions"].weight < 0
+    w = term.params["body_weight_n"]
+    assert abs(w - model.body_mass.sum() * 9.81) < 0.02 * w
+    history = {s.name: getattr(s, "history_length", 0) for s in cfg.scene.sensors}
+    assert history["feet_ground_contact"] == history["self_collision"] == cfg.decimation
+    force = torch.zeros(3, 2, 4, 3)
+    force[0, 0, :, 2] = 1.2 * w  # a normal step
+    force[1, 0, 2, 2] = 3.0 * w  # one 5 ms spike, gone at the control step
+    force[2, :, 0, 2] = 2.0 * w  # both feet
+    env = _O(scene={"feet_ground_contact": _O(data=_O(force_history=force))})
+    assert torch.allclose(term.func(env, **term.params), torch.tensor([0.0, 1.5, 1.0]), atol=1e-5)
+
+
 def test_mirror_tables_match_the_physics(model):
     """Random joint targets and their mirror image must produce mirrored motion."""
     from mjlab_microduck.tasks.symmetry import _HUM_PERM, _HUM_SIGN

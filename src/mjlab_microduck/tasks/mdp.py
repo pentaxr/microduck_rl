@@ -7829,3 +7829,15 @@ class track_mean_yaw_rate:
         error = torch.nan_to_num(command[:, 2] - asset.data.root_link_ang_vel_b[:, 2])
         self._error += min(1.0, env.step_dt / tau_s) * (error - self._error)
         return torch.exp(-self._error.square() / std**2)
+
+
+def foot_impact_over_body_weight(
+    env: ManagerBasedRlEnv, sensor_name: str, body_weight_n: float, free_ratio: float
+) -> torch.Tensor:
+    """Cost (>= 0, NEGATIVE weight): peak ground force per foot above ``free_ratio`` x body weight.
+
+    The peak is taken over the physics substeps (the sensor needs ``history_length``): a landing
+    spike lasts 5-15 ms and mostly falls between two 20 ms control steps.
+    """
+    force = env.scene[sensor_name].data.force_history.norm(dim=-1).amax(dim=-1)  # [B, feet]
+    return torch.nan_to_num(torch.relu(force / body_weight_n - free_ratio).sum(dim=1))

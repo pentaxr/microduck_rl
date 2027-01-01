@@ -64,6 +64,11 @@ PUSH_STAGES = ((0, 0.0), (1000, 0.1), (1500, 0.2), (2500, 0.3))  # iteration, m/
 GROUND_BODIES = r"^(torso|pelvis|head|(left|right)_(thigh|shank|upper_arm|forearm))$"
 MIN_HEIGHT = 0.33
 
+# Servo load check of run 5 (humanoid-project 06_rl_models/run5/servo_load.md): landings reached
+# 1.6x stall at the ankle roll, leg-on-leg contact while side stepping 3.7x.
+BODY_WEIGHT_N = 22.7  # 2.31 kg
+IMPACT_FREE_RATIO = 1.5  # x body weight and foot, above what a smooth step needs
+
 _STD_STANDING = {
     r".*hip_yaw.*": 0.1,
     r".*hip_roll.*": 0.08,
@@ -104,12 +109,14 @@ def make_humanoid_velocity_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
         reduce="netforce",
         num_slots=1,
         track_air_time=True,
+        history_length=cfg.decimation,
     )
     self_collision = ContactSensorCfg(
         name="self_collision",
         primary=ContactMatch(mode="subtree", pattern="torso", entity="robot"),
         secondary=ContactMatch(mode="subtree", pattern="torso", entity="robot"),
-        fields=("found",),
+        fields=("found", "force"),
+        history_length=cfg.decimation,
         reduce="none",
         num_slots=1,
     )
@@ -209,6 +216,19 @@ def make_humanoid_velocity_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     # Run 4 walked with 1.8 rad/s of yaw twist per step and ignored turn commands of up to 1 rad/s.
     r["track_angular_velocity"].func = microduck_mdp.track_mean_yaw_rate
     r["track_angular_velocity"].params["tau_s"] = 0.9  # about one gait cycle
+    r["foot_impact"] = RewardTermCfg(
+        func=microduck_mdp.foot_impact_over_body_weight,
+        # Run 5's policy peaks over 1.5x in 6% of its foot contacts: about -0.17/step of a 9/step stack.
+        weight=-3.0,
+        params={
+            "sensor_name": "feet_ground_contact",
+            "body_weight_n": BODY_WEIGHT_N,
+            "free_ratio": IMPACT_FREE_RATIO,
+        },
+    )
+    # Counted per 5 ms substep (up to 4 per step) instead of once per control step.
+    r["self_collisions"].params["force_threshold"] = 1.0
+    r["self_collisions"].weight = -4.0
     # Same per-radian smoothness as Microduck's -0.1 -> -1.0 ramp, at ACTION_SCALE.
     scale2 = ACTION_SCALE**2
     r["action_rate_l2"].weight = -0.1 * scale2
