@@ -168,3 +168,35 @@ def test_stance_knee_cost_only_in_single_support():
     )
     cost = microduck_mdp.single_support_knee_flexion(env, "feet", lim, _O(name="robot", joint_ids=[0, 1]))
     assert torch.allclose(cost, torch.tensor([0.1, 0.0, 0.0, 0.0, 0.1]), atol=1e-6)
+
+
+def test_air_time_needs_the_other_foot_on_the_ground():
+    class _O:
+        def __init__(self, **k):
+            self.__dict__.update(k)
+
+    # stepping, both feet kicking in the air (the crawl of run 1), standing command, too long
+    air = torch.tensor([[0.3, 0.0], [0.3, 0.3], [0.3, 0.0], [0.6, 0.0]])
+    found = (air == 0).float()
+    cmd = torch.tensor([[0.3, 0, 0], [0.3, 0, 0], [0.0, 0, 0], [0.3, 0, 0]])
+    env = _O(
+        num_envs=4,
+        scene={"feet": _O(data=_O(current_air_time=air, found=found))},
+        extras={"log": {}},
+        command_manager=_O(get_command=lambda _: cmd),
+    )
+    rew = microduck_mdp.feet_air_time_single_support(env, "feet", 0.2, 0.45, "twist", 0.01)
+    assert rew.tolist() == [1.0, 0.0, 0.0, 0.0]
+
+
+def test_every_non_foot_collider_ends_the_episode(model):
+    cfg = hv.make_humanoid_velocity_env_cfg()
+    assert {"body_ground_contact", "too_low"} <= set(cfg.terminations)
+    assert cfg.rewards["air_time"].func is microduck_mdp.feet_air_time_single_support
+    colliding = {
+        model.body(model.geom_bodyid[i]).name
+        for i in range(model.ngeom)
+        if (model.geom(i).name or "").endswith("_collision")
+    }
+    missed = {b for b in colliding if not re.match(hv.GROUND_BODIES, b)}
+    assert missed == {"left_foot", "right_foot"}

@@ -15,9 +15,11 @@ from copy import deepcopy
 
 from mjlab.envs import ManagerBasedRlEnvCfg
 from mjlab.envs.mdp import dr
-from mjlab.managers import CurriculumTermCfg, EventTermCfg, RewardTermCfg
+from mjlab.envs import mdp as envs_mdp
+from mjlab.managers import CurriculumTermCfg, EventTermCfg, RewardTermCfg, TerminationTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.sensor import ContactMatch, ContactSensorCfg
+from mjlab.tasks.velocity import mdp as velocity_mdp
 
 from mjlab_microduck.robot.humanoid_constants import (
     HUMANOID_ROBOT_CFG,
@@ -49,6 +51,11 @@ MASS_SCALE = (0.95, 1.15)
 SERVO_FRICTION_SCALE = (0.8, 1.2)
 FLOOR_FRICTION = (0.5, 1.2)
 PUSH_STAGES = ((0, 0.0), (1000, 0.1), (1500, 0.2), (2500, 0.3))  # iteration, m/s
+
+# A fall is anything but the soles touching the floor, or the waist below MIN_HEIGHT (HOME 0.426,
+# 0.37 with both knees at 75 deg). The 70 deg tilt limit alone let run 1 learn to crawl at 0.16 m.
+GROUND_BODIES = r"^(torso|pelvis|head|(left|right)_(thigh|shank|upper_arm|forearm))$"
+MIN_HEIGHT = 0.33
 
 _STD_STANDING = {
     r".*hip_yaw.*": 0.1,
@@ -99,8 +106,23 @@ def make_humanoid_velocity_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
         reduce="none",
         num_slots=1,
     )
+    body_ground = ContactSensorCfg(
+        name="body_ground_contact",
+        primary=ContactMatch(mode="body", pattern=GROUND_BODIES, entity="robot"),
+        secondary=ContactMatch(mode="body", pattern="terrain"),
+        fields=("found",),
+        reduce="none",
+        num_slots=1,
+    )
     foot_height = next(s for s in cfg.scene.sensors if s.name == "foot_height_scan")
-    cfg.scene.sensors = (feet, self_collision, foot_height)
+    cfg.scene.sensors = (feet, self_collision, body_ground, foot_height)
+
+    cfg.terminations["body_ground_contact"] = TerminationTermCfg(
+        func=velocity_mdp.illegal_contact, params={"sensor_name": body_ground.name}
+    )
+    cfg.terminations["too_low"] = TerminationTermCfg(
+        func=envs_mdp.root_height_below_minimum, params={"minimum_height": MIN_HEIGHT}
+    )
 
     cfg.actions["joint_pos"].scale = ACTION_SCALE
 
@@ -132,6 +154,7 @@ def make_humanoid_velocity_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     r["body_ang_vel"].params["asset_cfg"] = SceneEntityCfg("robot", body_names=("torso",))
     r["dof_pos_limits"].params["asset_cfg"] = SceneEntityCfg("robot", joint_names=(r"^(?!passive_).*",))
     # Leg 0.31 m vs ~0.1 m: natural step time grows with sqrt(length), ~1.7x.
+    r["air_time"].func = microduck_mdp.feet_air_time_single_support
     r["air_time"].params.update(threshold_min=0.2, threshold_max=0.45)
     r["foot_clearance"].params["target_height"] = 0.035
     r["foot_swing_height"].params["target_height"] = 0.035

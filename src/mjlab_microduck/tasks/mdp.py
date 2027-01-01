@@ -7736,3 +7736,29 @@ def single_support_knee_flexion(
     single = contact.sum(dim=1) == 1
     excess = torch.relu(asset.data.joint_pos[:, asset_cfg.joint_ids] - limit_rad)  # (N, 2)
     return torch.nan_to_num((excess * contact).sum(dim=1) * single)
+
+
+def feet_air_time_single_support(
+    env: ManagerBasedRlEnv,
+    sensor_name: str,
+    threshold_min: float,
+    threshold_max: float,
+    command_name: str,
+    command_threshold: float,
+) -> torch.Tensor:
+    """Air-time reward paid only while the OTHER foot carries the robot (>= 0, positive weight).
+
+    mjlab's ``feet_air_time`` pays each foot for being in the air, whatever holds the robot up.
+    The first humanoid run (2027-01-01) farmed it: crawling on thighs and forearms while
+    kicking both feet scored 88% of the maximum by iteration 500.
+    """
+    data = env.scene[sensor_name].data
+    air = data.current_air_time  # (N, 2)
+    in_window = (air > threshold_min) & (air < threshold_max)
+    other_down = (data.found.reshape(env.num_envs, 2, -1).amax(dim=-1) > 0).flip(1)
+    reward = (in_window & other_down).float().sum(dim=1)
+    flying = air > 0
+    env.extras["log"]["Metrics/air_time_mean"] = (air * flying).sum() / flying.sum().clamp(min=1)
+    command = env.command_manager.get_command(command_name)
+    moving = command[:, :2].norm(dim=1) + command[:, 2].abs() > command_threshold
+    return torch.nan_to_num(reward * moving)
