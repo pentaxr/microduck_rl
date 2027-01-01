@@ -200,3 +200,19 @@ def test_every_non_foot_collider_ends_the_episode(model):
     }
     missed = {b for b in colliding if not re.match(hv.GROUND_BODIES, b)}
     assert missed == {"left_foot", "right_foot"}
+
+
+def test_marching_in_place_costs_only_at_zero_command():
+    class _O:
+        def __init__(self, **k):
+            self.__dict__.update(k)
+
+    term = hv.make_humanoid_velocity_env_cfg().rewards["no_stepping"]
+    assert term.weight < 0
+    found = torch.tensor([[1, 1], [1, 0], [0, 0], [1, 0], [1, 0]]).float()
+    cmd = torch.tensor([[0, 0, 0], [0, 0, 0], [0, 0, 0], [0.1, 0, 0], [0, 0, 0.1]])
+    env = _O(
+        scene=_O(sensors={"feet_ground_contact": _O(data=_O(found=found))}),
+        command_manager=_O(get_command=lambda _: cmd),
+    )
+    assert term.func(env, **term.params).tolist() == [0.0, 1.0, 2.0, 0.0, 0.0]

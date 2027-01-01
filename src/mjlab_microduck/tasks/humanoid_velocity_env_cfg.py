@@ -167,6 +167,13 @@ def make_humanoid_velocity_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
             "asset_cfg": SceneEntityCfg("robot", joint_names=("left_knee", "right_knee"), preserve_order=True),
         },
     )
+    # Run 2 stood up fine but marched in place at zero command (97% single support at iteration
+    # 1500): nothing charged for it. Costs 1.0/step per raised foot, only at an exactly zero command.
+    r["no_stepping"] = RewardTermCfg(
+        func=microduck_mdp.no_stepping_penalty,
+        weight=-1.0,
+        params={"sensor_name": "feet_ground_contact", "command_name": "twist", "command_threshold": 0.01},
+    )
     # Same per-radian smoothness as Microduck's -0.1 -> -1.0 ramp, at ACTION_SCALE.
     scale2 = ACTION_SCALE**2
     r["action_rate_l2"].weight = -0.1 * scale2
