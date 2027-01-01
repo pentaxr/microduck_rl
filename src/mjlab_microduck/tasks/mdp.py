@@ -7783,3 +7783,49 @@ def joint_deviation_at_zero_command(
     ids = asset_cfg.joint_ids
     error = (asset.data.joint_pos[:, ids] - asset.data.default_joint_pos[:, ids]).abs()
     return torch.nan_to_num(torch.relu(error - deadband_rad).sum(dim=1) * standing)
+
+
+def joint_vel_l2_at_zero_command(
+    env: ManagerBasedRlEnv,
+    command_name: str,
+    command_threshold: float,
+    asset_cfg: SceneEntityCfg,
+) -> torch.Tensor:
+    """Cost (>= 0, NEGATIVE weight): summed squared joint speed, zero command only.
+
+    ``joint_vel_l2_when_standing`` for any robot: that one hardcodes Microduck's leg indices.
+    """
+    asset: Entity = env.scene[asset_cfg.name]
+    command = env.command_manager.get_command(command_name)
+    standing = command[:, :2].norm(dim=1) + command[:, 2].abs() < command_threshold
+    vel = asset.data.joint_vel[:, asset_cfg.joint_ids]
+    return torch.nan_to_num(vel.square().sum(dim=1) * standing)
+
+
+class track_mean_yaw_rate:
+    """Gaussian reward on the yaw-rate error averaged over about one gait cycle.
+
+    The trunk twists with every step; on the instantaneous rate that twist buries the response to
+    a turn command. The ERROR is averaged (not the rate), so a command change is not charged for
+    the lag of the filter. Roll and pitch rates are left to ``body_ang_vel``.
+    """
+
+    def __init__(self, cfg, env: ManagerBasedRlEnv):
+        self._error = torch.zeros(env.num_envs, device=env.device)
+
+    def reset(self, env_ids=None) -> None:
+        self._error[slice(None) if env_ids is None else env_ids] = 0.0
+
+    def __call__(
+        self,
+        env: ManagerBasedRlEnv,
+        std: float,
+        command_name: str,
+        tau_s: float,
+        asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
+    ) -> torch.Tensor:
+        asset: Entity = env.scene[asset_cfg.name]
+        command = env.command_manager.get_command(command_name)
+        error = torch.nan_to_num(command[:, 2] - asset.data.root_link_ang_vel_b[:, 2])
+        self._error += min(1.0, env.step_dt / tau_s) * (error - self._error)
+        return torch.exp(-self._error.square() / std**2)

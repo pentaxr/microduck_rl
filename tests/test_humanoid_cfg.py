@@ -225,6 +225,44 @@ def test_marching_in_place_costs_only_at_zero_command():
     assert torch.allclose(cost, torch.tensor([0.0, 0.5, 0.7, 0.0, 0.0]), atol=1e-6)
 
 
+    shake = hv.make_humanoid_velocity_env_cfg().rewards["still_joints"]
+    assert shake.weight < 0
+    env.scene["robot"].data.joint_vel = torch.tensor([[0.0, 0.0], [2.0, 1.0], [0, -3.0], [2.0, 2.0], [2.0, 2.0]])
+    cost = shake.func(env, "twist", 0.01, _O(name="robot", joint_ids=slice(None)))
+    assert cost.tolist() == [0.0, 5.0, 9.0, 0.0, 0.0]
+
+
+def test_turn_reward_ignores_gait_twist_but_not_heading():
+    class _O:
+        def __init__(self, **k):
+            self.__dict__.update(k)
+
+    cfg = hv.make_humanoid_velocity_env_cfg().rewards["track_angular_velocity"]
+    assert cfg.weight > 0
+    w = torch.zeros(4, 3)
+    cmd = torch.tensor([[0, 0, 1.0], [0, 0, 1.0], [0, 0, -1.0], [0, 0, -1.0]])
+    env = _O(
+        num_envs=4,
+        device="cpu",
+        step_dt=0.02,
+        scene={"robot": _O(data=_O(root_link_ang_vel_b=w))},
+        command_manager=_O(get_command=lambda _: cmd),
+    )
+    term = cfg.func(cfg, env)
+    params = {k: v for k, v in cfg.params.items() if k != "asset_cfg"}
+    total = torch.zeros(4)
+    for i in range(500):
+        twist = 2.5 * math.sin(2 * math.pi * 1.1 * i * 0.02)
+        w[:, 2] = torch.tensor([1.0, 0.0, -1.0, 1.0]) + twist  # follows, ignores, follows, wrong way
+        out = term(env, **params)
+        if i >= 250:
+            total += out / 250
+    assert total[0] > 0.7 and total[2] > 0.7
+    assert total[1] < 0.3 and total[3] < 0.05
+    term.reset(torch.tensor([1]))
+    assert term._error[1] == 0 and term._error[3] != 0
+
+
 def test_mirror_tables_match_the_physics(model):
     """Random joint targets and their mirror image must produce mirrored motion."""
     from mjlab_microduck.tasks.symmetry import _HUM_PERM, _HUM_SIGN

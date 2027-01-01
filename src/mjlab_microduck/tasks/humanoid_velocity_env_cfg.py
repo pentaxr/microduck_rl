@@ -195,6 +195,20 @@ def make_humanoid_velocity_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
             "asset_cfg": SceneEntityCfg("robot", joint_names=(r"^(?!passive_|neck_).*",)),
         },
     )
+    # Run 4 at iteration 750 shook its arms and waist at 5.7 Hz while standing (shoulder roll 2.6 rad/s
+    # rms, inside the deadband of stand_still), which twists the body and lifts the feet.
+    r["still_joints"] = RewardTermCfg(
+        func=microduck_mdp.joint_vel_l2_at_zero_command,
+        weight=-0.01,  # that shake costs about 0.25/step
+        params={
+            "command_name": "twist",
+            "command_threshold": 0.01,
+            "asset_cfg": SceneEntityCfg("robot", joint_names=(r"^(?!passive_|neck_).*",)),
+        },
+    )
+    # Run 4 walked with 1.8 rad/s of yaw twist per step and ignored turn commands of up to 1 rad/s.
+    r["track_angular_velocity"].func = microduck_mdp.track_mean_yaw_rate
+    r["track_angular_velocity"].params["tau_s"] = 0.9  # about one gait cycle
     # Same per-radian smoothness as Microduck's -0.1 -> -1.0 ramp, at ACTION_SCALE.
     scale2 = ACTION_SCALE**2
     r["action_rate_l2"].weight = -0.1 * scale2
